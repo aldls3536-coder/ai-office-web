@@ -18,7 +18,7 @@
 
   const DESK_POLL_MS = 25000; // 비서실 지시: 25초
   const ROOM_POLL_MS = 28000; // 에이전트 채팅방: 28초
-  const TURN_OPTIONS = [4, 6, 8];
+  const TURN_OPTIONS = [6, 9, 12, 15]; // 3의 배수 — 세 사람이 꼭 2~5바퀴씩
   const TIDY_KEEP = 8; // 정리했을 때 남기는 최근 항목 수
 
   const SPEAKERS = {
@@ -37,7 +37,7 @@
     tab: "desk",
     target: "muse",
     mode: "single",
-    turns: 4,
+    turns: 9,
     roomTarget: "muse",
     items: [],
     tidyBefore: null,
@@ -751,8 +751,8 @@
   function restorePrefs() {
     state.tab = read(KEYS.tab, "desk") === "room" ? "room" : "desk";
     state.mode = read(KEYS.mode, "single") === "meeting" ? "meeting" : "single";
-    const turns = Number(read(KEYS.turns, "4"));
-    state.turns = TURN_OPTIONS.indexOf(turns) >= 0 ? turns : 4;
+    const turns = Number(read(KEYS.turns, "9"));
+    state.turns = TURN_OPTIONS.indexOf(turns) >= 0 ? turns : 9;
     state.target = TARGETS.indexOf(read(KEYS.target, "muse")) >= 0 ? read(KEYS.target, "muse") : "muse";
     state.roomTarget = TARGETS.indexOf(read(KEYS.roomTarget, "muse")) >= 0 ? read(KEYS.roomTarget, "muse") : "muse";
 
