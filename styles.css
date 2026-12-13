@@ -1,6 +1,6 @@
 /* ─────────────────────────────────────────────────────────────
    AI 비서실 대시보드 — 390px 모바일 우선, 데스크톱은 가운데 정렬
-   색: 나 = #FEE500(노랑) / 피클 AI = 민트 / 메타 뮤즈 = 연보라
+   색: 나 = #FEE500(노랑) / 피클 AI = 민트 / 메타 뮤즈 = 연보라 / 제미나이 = 연파랑
    ───────────────────────────────────────────────────────────── */
 
 :root {
@@ -10,6 +10,8 @@
   --mint-ink: #0d4f3a;
   --lav-bg: #e9e2fb;
   --lav-ink: #3a2a63;
+  --gem-bg: #dde8ff;
+  --gem-ink: #1c3d80;
 
   --bg: #f7f7f8;
   --surface: #ffffff;
@@ -174,6 +176,7 @@ textarea { font: inherit; }
 }
 .segmented button.is-active { background: var(--surface); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.08); }
 .segmented--small button { padding: 7px 4px; font-size: 12px; }
+.segmented--3 button { padding: 9px 4px; font-size: 12.5px; letter-spacing: -0.01em; }
 
 textarea {
   width: 100%; resize: none;
@@ -207,6 +210,7 @@ textarea:focus { outline: 2px solid #ffe873; outline-offset: 1px; background: #f
 .desk-top { display: flex; align-items: center; gap: 6px; margin-bottom: 7px; }
 .who { font-size: 12px; font-weight: 700; }
 .who--muse { color: var(--lav-ink); }
+.who--gemini { color: var(--gem-ink); }
 .who--pickle { color: var(--mint-ink); }
 .desk-time { font-size: 11px; color: var(--muted); margin-left: auto; }
 .status { font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 999px; }
@@ -270,6 +274,7 @@ textarea:focus { outline: 2px solid #ffe873; outline-offset: 1px; background: #f
 }
 .avatar--pickle { background: var(--mint-bg); }
 .avatar--muse { background: var(--lav-bg); }
+.avatar--gemini { background: var(--gem-bg); }
 
 .msg-col { display: flex; flex-direction: column; gap: 4px; min-width: 0; max-width: calc(100% - 46px); }
 .msg-name { font-size: 11px; color: var(--muted); padding-left: 2px; }
@@ -283,6 +288,7 @@ textarea:focus { outline: 2px solid #ffe873; outline-offset: 1px; background: #f
 .bubble--me { background: var(--yellow); color: var(--yellow-ink); border-bottom-right-radius: 6px; }
 .bubble--pickle { background: var(--mint-bg); color: var(--mint-ink); border-top-left-radius: 6px; }
 .bubble--muse { background: var(--lav-bg); color: var(--lav-ink); border-top-left-radius: 6px; }
+.bubble--gemini { background: var(--gem-bg); color: var(--gem-ink); border-top-left-radius: 6px; }
 .bubble--pending { color: var(--muted); font-size: 13px; }
 .msg-time { font-size: 10.5px; color: var(--muted); padding: 0 3px; }
 .msg--me .msg-time { text-align: right; }
@@ -297,6 +303,7 @@ textarea:focus { outline: 2px solid #ffe873; outline-offset: 1px; background: #f
   text-align: center;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+.relay-badge--gemini { background: var(--gem-bg); color: var(--gem-ink); }
 .relay-badge--done { background: #eef7f1; color: #2f6b47; }
 
 .tidy-note { align-self: center; font-size: 11px; color: var(--muted); }
@@ -317,6 +324,7 @@ textarea:focus { outline: 2px solid #ffe873; outline-offset: 1px; background: #f
   font-size: 12px; color: var(--ink-soft); cursor: pointer;
 }
 .pill.is-active { background: #111111; border-color: #111111; color: #ffffff; }
+#target-pills .pill { padding: 6px 9px; }
 
 .composer-row { display: flex; align-items: flex-end; gap: 8px; }
 .composer-row textarea {

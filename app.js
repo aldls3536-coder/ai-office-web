@@ -23,8 +23,12 @@
 
   const SPEAKERS = {
     muse: { name: "메타 뮤즈", emoji: "🎼", cls: "muse" },
+    gemini: { name: "제미나이", emoji: "✨", cls: "gemini" },
     pickle: { name: "피클 AI", emoji: "🥒", cls: "pickle" }
   };
+
+  const SOURCE_SPEAKER = { "agent-room": "muse", web: "muse", gemini: "gemini", pickle: "pickle" };
+  const TARGETS = ["muse", "gemini", "pickle"];
 
   const state = {
     demo: false,
@@ -323,7 +327,7 @@
     $("desk-status").textContent = list.length ? list.length + "건" : "";
 
     wrap.innerHTML = list.map((item) => {
-      const speaker = SPEAKERS[item.speaker] || (item.source === "pickle" ? SPEAKERS.pickle : SPEAKERS.muse);
+      const speaker = speakerOf(item);
       const done = item.status === "done" && item.reply;
       const question = item.user_text || stripHeader(item.message);
       const when = timeLabel(item.replied_at || item.created_at);
@@ -337,7 +341,7 @@
         '<p class="desk-q">' + escapeHtml(question) + "</p>",
         done
           ? '<div class="desk-a">' + escapeHtml(item.reply) + "</div>"
-          : '<div class="desk-a desk-a--waiting">' + speaker.name + "이(가) 답을 준비하고 있어요. 25초마다 확인합니다.</div>",
+          : '<div class="desk-a desk-a--waiting">' + speaker.name + " 답변을 준비하고 있어요. 25초마다 확인합니다.</div>",
         "</li>"
       ].join("");
     }).join("");
@@ -386,7 +390,7 @@
 
   function speakerOf(item) {
     if (item.speaker && SPEAKERS[item.speaker]) return SPEAKERS[item.speaker];
-    return item.source === "pickle" ? SPEAKERS.pickle : SPEAKERS.muse;
+    return SPEAKERS[SOURCE_SPEAKER[item.source]] || SPEAKERS.muse;
   }
 
   function userBubble(item) {
@@ -434,7 +438,7 @@
     const label = done
       ? "🤝 회의 " + item.turn_index + "/" + item.max_turns + " · " + speaker.name + " 답변 완료"
       : "🤝 회의 " + item.turn_index + "/" + item.max_turns + " · " + speaker.name + "에게 전달 중";
-    return '<div class="relay-badge' + (done ? " relay-badge--done" : "") + '">' + label + "</div>";
+    return '<div class="relay-badge relay-badge--' + speaker.cls + (done ? " relay-badge--done" : "") + '">' + label + "</div>";
   }
 
   function meetingHead(item, continued) {
@@ -572,22 +576,22 @@
       },
       {
         id: "dm2", message: "[자동 회의 2/4] 주제: 12월 3주 쇼츠 기획\n\n직전 답변 …",
-        source: "pickle", speaker: "pickle", status: "done",
-        reply: "촬영은 1인칭 + 손 클로즈업 위주로. 화요일 밤 촬영, 수요일 편집이면 금요일 업로드 가능해.",
+        source: "gemini", speaker: "gemini", status: "done",
+        reply: "숫자 검증: '월 30만 원'은 근거가 약해. 미국 평균 배달·외식비로 바꾸거나, 숫자를 빼고 '카드값의 몇 %'처럼 비율로 말하는 게 안전해.",
         created_at: at(238), replied_at: at(237), acked: true, meeting_id: finished, topic: "12월 3주 쇼츠 기획",
         turn_index: 2, max_turns: 4, turns_left: 2
       },
       {
         id: "dm3", message: "[자동 회의 3/4] 주제: 12월 3주 쇼츠 기획\n\n직전 답변 …",
-        source: "agent-room", speaker: "muse", status: "done",
-        reply: "자막은 4줄 이내. 마지막 줄은 '이번 주는 배달 끊는다'로 고정하면 시리즈가 이어져.",
+        source: "pickle", speaker: "pickle", status: "done",
+        reply: "촬영은 1인칭 + 손 클로즈업 위주로. 화요일 밤 촬영, 수요일 편집이면 금요일 업로드 가능해.",
         created_at: at(236), replied_at: at(235), acked: true, meeting_id: finished, topic: "12월 3주 쇼츠 기획",
         turn_index: 3, max_turns: 4, turns_left: 1
       },
       {
         id: "dm4", message: "[자동 회의 4/4] 주제: 12월 3주 쇼츠 기획\n\n직전 답변 …",
-        source: "pickle", speaker: "pickle", status: "done",
-        reply: "3편 모두 같은 템플릿으로 내보내고, 금·토·일 저녁 7시에 예약 걸어 두자.",
+        source: "agent-room", speaker: "muse", status: "done",
+        reply: "자막은 4줄 이내, 마지막 줄은 '이번 주는 배달 끊는다'로 고정. 3편 모두 같은 템플릿으로 금·토·일 저녁 7시 예약.",
         created_at: at(234), replied_at: at(233), acked: true, meeting_id: finished, topic: "12월 3주 쇼츠 기획",
         turn_index: 4, max_turns: 4, turns_left: 0
       },
@@ -609,7 +613,7 @@
       },
       {
         id: "dr2", message: "[자동 회의 2/4] 주제: 크몽 상세페이지 다듬기\n\n직전 답변 …",
-        source: "pickle", speaker: "pickle", status: "pending",
+        source: "gemini", speaker: "gemini", status: "pending",
         reply: null, created_at: at(18), replied_at: null, acked: false, meeting_id: running,
         topic: "크몽 상세페이지 다듬기", turn_index: 2, max_turns: 4, turns_left: 2
       },
@@ -641,13 +645,14 @@
     if (path === "/api/muse-chat/send") {
       const body = opts.body || {};
       const total = body.meeting_turns || 1;
-      const source = total >= 2 ? "agent-room" : (body.target === "pickle" ? "pickle" : "agent-room");
+      const source = total >= 2 ? "agent-room" : (TARGETS.indexOf(body.target) >= 0 ? body.target : "muse");
+      const speaker = SOURCE_SPEAKER[source] || "muse";
       const item = {
         id: "demo-" + Math.random().toString(36).slice(2, 9),
         message: body.message,
         user_text: body.message,
         source: source,
-        speaker: source === "pickle" ? "pickle" : "muse",
+        speaker: speaker,
         status: "pending",
         reply: null,
         created_at: new Date().toISOString(),
@@ -748,8 +753,8 @@
     state.mode = read(KEYS.mode, "single") === "meeting" ? "meeting" : "single";
     const turns = Number(read(KEYS.turns, "4"));
     state.turns = TURN_OPTIONS.indexOf(turns) >= 0 ? turns : 4;
-    state.target = read(KEYS.target, "muse") === "pickle" ? "pickle" : "muse";
-    state.roomTarget = read(KEYS.roomTarget, "muse") === "pickle" ? "pickle" : "muse";
+    state.target = TARGETS.indexOf(read(KEYS.target, "muse")) >= 0 ? read(KEYS.target, "muse") : "muse";
+    state.roomTarget = TARGETS.indexOf(read(KEYS.roomTarget, "muse")) >= 0 ? read(KEYS.roomTarget, "muse") : "muse";
 
     $("turn-pills").hidden = state.mode !== "meeting";
     $("target-pills").hidden = state.mode === "meeting";
