@@ -13,7 +13,8 @@
     mode: "ai-office.mode",
     turns: "ai-office.turns",
     target: "ai-office.target",
-    roomTarget: "ai-office.roomTarget"
+    roomTarget: "ai-office.roomTarget",
+    lastRead: "ai-office.lastReadId"
   };
 
   const DESK_POLL_MS = 25000; // 비서실 지시: 25초
@@ -41,6 +42,9 @@
     roomTarget: "muse",
     items: [],
     tidyBefore: null,
+    lastReadId: "",
+    roomOpenFresh: false,
+    atBottom: true,
     timers: { poll: null },
     gsiReady: false,
     sending: false
@@ -78,6 +82,13 @@
   }
   function drop(key) {
     try { sessionStorage.removeItem(key); } catch (e) { /* noop */ }
+  }
+  /* 마지막 읽은 위치는 브라우저를 꺼도 남도록 localStorage 에 둔다 */
+  function storeLocal(key, value) {
+    try { localStorage.setItem(key, String(value)); } catch (e) { /* 사생활 보호 모드 */ }
+  }
+  function readLocal(key, fallback) {
+    try { return localStorage.getItem(key) || fallback; } catch (e) { return fallback; }
   }
 
   let toastTimer = null;
@@ -281,6 +292,7 @@
     });
     $("tab-desk").hidden = state.tab !== "desk";
     $("tab-room").hidden = state.tab !== "room";
+    if (state.tab === "room") state.roomOpenFresh = true;
     refreshActive();
     if (!$("main-view").hidden) startPolling();
   }
@@ -456,14 +468,61 @@
     );
   }
 
+  /* ── 마지막 읽은 위치 ────────────────────────────────── */
+  function newestItemId() {
+    const items = visibleItems();
+    return items.length ? items[items.length - 1].id : "";
+  }
+
+  function markRead(id) {
+    if (!id || state.lastReadId === id) return;
+    state.lastReadId = id;
+    storeLocal(KEYS.lastRead, id);
+  }
+
+  function firstUnreadId(items) {
+    if (!state.lastReadId) return null;
+    const index = items.findIndex((item) => item.id === state.lastReadId);
+    if (index < 0) return null; // 지워졌거나 목록 밖이면 다 읽은 것으로 본다
+    return index + 1 < items.length ? items[index + 1].id : null;
+  }
+
+  function jumpLog(top) {
+    const log = $("chat-log");
+    const previous = log.style.scrollBehavior;
+    log.style.scrollBehavior = "auto";
+    log.scrollTop = top;
+    log.style.scrollBehavior = previous;
+  }
+
+  function scrollLogToBottom() {
+    const log = $("chat-log");
+    jumpLog(log.scrollHeight);
+    updateScrollState();
+  }
+
+  function updateScrollState() {
+    const log = $("chat-log");
+    if (!log) return;
+    const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
+    state.atBottom = atBottom;
+    const button = $("btn-latest");
+    if (button) button.hidden = atBottom;
+    if (atBottom) markRead(newestItemId());
+  }
+
   function renderRoom() {
     const log = $("chat-log");
     const items = visibleItems();
     if (!items.length) {
       log.innerHTML = '<p class="empty">아직 대화가 없어요. 아래에서 첫 메시지를 보내 보세요.</p>';
+      if ($("btn-latest")) $("btn-latest").hidden = true;
       return;
     }
 
+    const firstRender = log.dataset.rendered !== "1";
+    const freshOpen = state.roomOpenFresh;
+    const unreadId = freshOpen ? firstUnreadId(items) : null;
     const nearBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 90;
     const parts = [];
     let currentMeeting = null;
@@ -474,6 +533,10 @@
 
     items.forEach((item) => {
       const meetingId = item.meeting_id || null;
+
+      if (unreadId && item.id === unreadId) {
+        parts.push('<div class="unread-divider"><span>여기까지 읽음 · 새 메시지</span></div>');
+      }
 
       if (!meetingId) {
         currentMeeting = null;
@@ -506,8 +569,21 @@
     });
 
     log.innerHTML = parts.join("");
-    if (nearBottom || log.dataset.rendered !== "1") log.scrollTop = log.scrollHeight;
     log.dataset.rendered = "1";
+    state.roomOpenFresh = false;
+
+    if (unreadId) {
+      const divider = log.querySelector(".unread-divider");
+      if (divider) {
+        const offset = divider.getBoundingClientRect().top - log.getBoundingClientRect().top + log.scrollTop;
+        jumpLog(Math.max(0, offset - 10));
+      } else {
+        jumpLog(log.scrollHeight);
+      }
+    } else if (firstRender || freshOpen || nearBottom) {
+      jumpLog(log.scrollHeight);
+    }
+    updateScrollState();
   }
 
   async function sendRoom(event) {
@@ -528,8 +604,7 @@
       input.value = "";
       autoGrow(input);
       await refreshRoom();
-      const log = $("chat-log");
-      log.scrollTop = log.scrollHeight;
+      scrollLogToBottom();
       if (meeting) toast(state.turns + "턴 자동 회의를 시작했어요.");
     } catch (err) {
       if (err.message !== "unauthorized") toast(err.message);
@@ -548,8 +623,7 @@
     state.tidyBefore = String(done[done.length - TIDY_KEEP].created_at);
     $("btn-undo").disabled = false;
     renderRoom();
-    const log = $("chat-log");
-    log.scrollTop = log.scrollHeight;
+    scrollLogToBottom();
   }
 
   function undo() {
@@ -738,6 +812,12 @@
 
     $("btn-tidy").addEventListener("click", tidy);
     $("btn-undo").addEventListener("click", undo);
+    $("chat-log").addEventListener("scroll", updateScrollState);
+    $("btn-latest").addEventListener("click", () => {
+      const log = $("chat-log");
+      markRead(newestItemId());
+      log.scrollTo({ top: log.scrollHeight, behavior: "smooth" });
+    });
     $("logout-button").addEventListener("click", () => logout(""));
     $("demo-link").addEventListener("click", startDemo);
     $("demo-exit").addEventListener("click", () => { location.href = location.pathname; });
@@ -750,6 +830,7 @@
   /* ── 부팅 ───────────────────────────────────────────── */
   function restorePrefs() {
     state.tab = read(KEYS.tab, "desk") === "room" ? "room" : "desk";
+    state.lastReadId = readLocal(KEYS.lastRead, "");
     state.mode = read(KEYS.mode, "single") === "meeting" ? "meeting" : "single";
     const turns = Number(read(KEYS.turns, "9"));
     state.turns = TURN_OPTIONS.indexOf(turns) >= 0 ? turns : 9;

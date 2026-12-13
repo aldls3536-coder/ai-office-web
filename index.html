@@ -104,13 +104,16 @@
           </div>
         </div>
 
-        <div id="chat-log" class="chat-log" aria-live="polite"></div>
+        <div class="chat-wrap">
+          <div id="chat-log" class="chat-log" aria-live="polite"></div>
+          <button id="btn-latest" type="button" class="latest-button" hidden>↓ 최신으로</button>
+        </div>
 
         <form id="chat-form" class="composer">
           <div class="mode-row">
             <div class="segmented segmented--small" id="mode-seg" role="group" aria-label="질문 방식">
-              <button type="button" data-mode="single" class="is-active">💬 1회 질문</button>
-              <button type="button" data-mode="meeting">🤝 자동 회의</button>
+              <button type="button" data-mode="single" class="is-active" aria-label="1회 질문" title="1회 질문">💬 1회</button>
+              <button type="button" data-mode="meeting" aria-label="자동 회의" title="자동 회의">🤝 회의</button>
             </div>
             <div class="pills" id="target-pills" role="group" aria-label="대상">
               <button type="button" data-room-target="muse" class="pill is-active">뮤즈</button>
