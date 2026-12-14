@@ -62,6 +62,22 @@
       </button>
     </nav>
 
+    <!-- 음성 이어듣기 (Web Speech API) -->
+    <div id="tts-bar" class="tts-bar" hidden>
+      <button id="tts-play" type="button" class="tts-play">🔊 전체 듣기</button>
+      <button id="tts-stop" type="button" class="tts-stop" title="정지" aria-label="음성 정지" disabled>⏹</button>
+      <select id="tts-rate" class="tts-rate" title="읽기 배속" aria-label="읽기 배속">
+        <option value="1">1.0x</option>
+        <option value="1.2">1.2x</option>
+        <option value="1.5">1.5x</option>
+      </select>
+      <button id="tts-auto" type="button" class="tts-auto" aria-pressed="false" title="새 답변이 오면 이어서 읽기">자동 읽기</button>
+      <span id="tts-status" class="tts-status" hidden></span>
+    </div>
+    <p id="tts-unsupported" class="tts-unsupported" hidden>
+      이 브라우저에서는 음성 읽기를 쓸 수 없어요. 삼성 인터넷·Chrome 최신 버전에서 열어 주세요.
+    </p>
+
     <main class="panels">
 
       <!-- 탭 1 · 비서실 지시 -->

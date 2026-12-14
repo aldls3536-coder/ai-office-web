@@ -183,6 +183,7 @@
 
   /* ── 로그인 화면 ─────────────────────────────────────── */
   function showLogin(message) {
+    if (TTS_SUPPORTED) ttsHalt(true);
     stopPolling();
     $("main-view").hidden = true;
     $("login-view").hidden = false;
@@ -344,10 +345,11 @@
       const question = item.user_text || stripHeader(item.message);
       const when = timeLabel(item.replied_at || item.created_at);
       return [
-        '<li class="desk-item">',
+        '<li class="desk-item" data-tts-item="' + escapeHtml(item.id) + '">',
         '<div class="desk-top">',
         '<span class="who who--' + speaker.cls + '">' + speaker.emoji + " " + speaker.name + "</span>",
         '<span class="status ' + (done ? "status--done" : "status--pending") + '">' + (done ? "답변 완료" : "답변 대기") + "</span>",
+        done ? ttsTools(item, true) : "",
         '<span class="desk-time">' + escapeHtml(when) + "</span>",
         "</div>",
         '<p class="desk-q">' + escapeHtml(question) + "</p>",
@@ -357,6 +359,8 @@
         "</li>"
       ].join("");
     }).join("");
+
+    ttsAfterRender();
 
     // 화면에 띄운 답변은 즉시 ack (다음에 또 뜨지 않게)
     const unacked = list.filter((item) => item.status === "done" && item.reply && !item.acked).map((item) => item.id);
@@ -420,10 +424,10 @@
   function aiBubble(item, text) {
     const speaker = speakerOf(item);
     return [
-      '<div class="msg msg--ai">',
+      '<div class="msg msg--ai" data-tts-item="' + escapeHtml(item.id) + '">',
       '<div class="avatar avatar--' + speaker.cls + '">' + speaker.emoji + "</div>",
       '<div class="msg-col">',
-      '<div class="msg-name">' + speaker.name + "</div>",
+      '<div class="msg-name"><span>' + speaker.name + "</span>" + ttsTools(item) + "</div>",
       '<div class="bubble bubble--' + speaker.cls + '">' + escapeHtml(text) + "</div>",
       '<div class="msg-time">' + escapeHtml(timeLabel(item.replied_at || item.created_at)) + "</div>",
       "</div>",
@@ -584,6 +588,7 @@
       jumpLog(log.scrollHeight);
     }
     updateScrollState();
+    ttsAfterRender();
   }
 
   async function sendRoom(event) {
@@ -750,8 +755,382 @@
     return Promise.resolve({ ok: true, items: state.items.slice() });
   }
 
+  /* ── 음성 이어듣기 (Web Speech API · TTS) ─────────────── */
+  const TTS_SYNTH = typeof window !== "undefined" ? window.speechSynthesis : null;
+  const TTS_SUPPORTED =
+    Boolean(TTS_SYNTH) && typeof window.SpeechSynthesisUtterance === "function";
+  const TTS_KEYS = { rate: "ai-office.ttsRate", auto: "ai-office.ttsAuto" };
+  const TTS_RATES = [1, 1.2, 1.5];
+
+  /* 화자마다 목소리·높낮이·속도를 조금씩 달리해 구분감을 준다.
+     브라우저에 한국어 음성이 하나뿐이어도 pitch/rate 차이로 구분된다. */
+  const TTS_SPEAKERS = {
+    muse: { label: "메타 뮤즈", slot: 0, pitch: 1.12, rate: 1.0 },
+    gemini: { label: "제미나이", slot: 1, pitch: 0.9, rate: 1.05 },
+    pickle: { label: "피클", slot: 2, pitch: 0.97, rate: 0.95 },
+    me: { label: "질문", slot: 3, pitch: 0.82, rate: 1.0 }
+  };
+
+  const tts = {
+    rate: 1,
+    auto: false,
+    voices: [],
+    queue: [],
+    pos: 0,
+    session: 0,
+    speaking: false,
+    activeItemId: "",
+    seen: null
+  };
+
+  function ttsTools(item, compact) {
+    if (!TTS_SUPPORTED || !item.reply) return "";
+    const id = escapeHtml(item.id);
+    const button = (mode, label, title) =>
+      '<button type="button" class="tts-mini" data-tts="' + mode + '" data-tts-item="' + id +
+      '" title="' + title + '" aria-label="' + title + '">' + label + "</button>";
+    return [
+      '<div class="msg-tools' + (compact ? " msg-tools--desk" : "") + '">',
+      button("only", "🔊", "이 답변만 듣기"),
+      compact ? "" : button("from", "▶ 여기부터", "여기부터 끝까지 이어 듣기"),
+      "</div>"
+    ].join("");
+  }
+
+  function ttsSpeakerKey(item) {
+    if (item.speaker && SPEAKERS[item.speaker]) return item.speaker;
+    return SOURCE_SPEAKER[item.source] || "muse";
+  }
+
+  /* 마크다운·URL·이모지를 걷어내 읽기 좋은 문장만 남긴다 */
+  function speakable(raw) {
+    let text = String(raw == null ? "" : raw);
+    text = text.replace(/```[\s\S]*?```/g, " 코드 예시. ");
+    text = text.replace(/`([^`]*)`/g, "$1");
+    text = text.replace(/!\[[^\]]*\]\([^)]*\)/g, " ");
+    text = text.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
+    text = text.replace(/https?:\/\/\S+/g, " 링크 ");
+    text = text.replace(/^\s{0,3}#{1,6}\s*/gm, "");
+    text = text.replace(/\*\*|__|~~|\*/g, "");
+    text = text.replace(/^\s*[-–—•]\s+/gm, "");
+    text = text.replace(/^\s*>\s?/gm, "");
+    text = text.replace(/^\s*\|(?:[^|\n]*\|)+\s*$/gm, " ");
+    text = text.replace(/^\s*[-:|\s]{3,}\s*$/gm, " ");
+    text = text.replace(/\|/g, " ");
+    text = text.replace(/…/g, ", ");
+    text = text.replace(/[·•]/g, ", ");
+    text = text.replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE00}-\u{FE0F}\u{200D}]/gu, " ");
+    text = text.replace(/[<>"“”]/g, " ");
+    text = text.replace(/\s+/g, " ").trim();
+    return text;
+  }
+
+  /* 긴 답변은 문장 단위로 잘라 읽는다 (모바일에서 문장이 잘리는 것 방지) */
+  function ttsChunk(text, limit) {
+    const max = limit || 200;
+    if (text.length <= max) return [text];
+    const out = [];
+    let rest = text.trim();
+    while (rest.length > max) {
+      const head = rest.slice(0, max);
+      let cut = -1;
+      const ends = head.match(/[.!?。！？]\s/g);
+      if (ends) cut = head.lastIndexOf(ends[ends.length - 1]);
+      if (cut < max * 0.4) {
+        const space = head.lastIndexOf(" ");
+        cut = space > max * 0.4 ? space : max - 1;
+      }
+      out.push(rest.slice(0, cut + 1).trim());
+      rest = rest.slice(cut + 1).trim();
+    }
+    if (rest) out.push(rest);
+    return out.filter((chunk) => chunk.length > 0);
+  }
+
+  function ttsSegments(items, opts) {
+    const options = opts || {};
+    const segments = [];
+    items.forEach((item) => {
+      if (!item || item.status !== "done" || !item.reply) return;
+      const meText = item.user_text || stripHeader(item.message);
+      if (!options.aiOnly && item.turn_index === 1 && meText) {
+        segments.push({ key: item.id + ":me", itemId: item.id, speaker: "me", text: meText });
+      }
+      segments.push({
+        key: item.id + ":ai",
+        itemId: item.id,
+        speaker: ttsSpeakerKey(item),
+        text: item.reply
+      });
+    });
+    return segments;
+  }
+
+  function ttsExpand(segments) {
+    const out = [];
+    segments.forEach((seg) => {
+      const clean = speakable(seg.text);
+      if (!clean) return;
+      ttsChunk(clean).forEach((chunk, index) => {
+        out.push({
+          key: seg.key,
+          itemId: seg.itemId,
+          speaker: seg.speaker,
+          text: chunk,
+          first: index === 0
+        });
+      });
+    });
+    return out;
+  }
+
+  /* 지금 화면에 보이는 순서 — 지시 탭은 시간순, 채팅방은 대화 순서 */
+  function ttsList() {
+    if (state.tab === "desk") {
+      return deskItems()
+        .slice()
+        .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+    }
+    return visibleItems();
+  }
+
+  function ttsRefreshVoices() {
+    if (!TTS_SUPPORTED) return;
+    let list = [];
+    try { list = TTS_SYNTH.getVoices() || []; } catch (e) { list = []; }
+    if (!list.length) return;
+    const korean = list.filter(
+      (voice) => /^ko/i.test(voice.lang || "") || /korean|한국/i.test(voice.name || "")
+    );
+    tts.voices = korean.length ? korean : list;
+  }
+
+  function ttsVoiceFor(speakerKey) {
+    const profile = TTS_SPEAKERS[speakerKey] || TTS_SPEAKERS.pickle;
+    if (!tts.voices.length) return null;
+    return tts.voices[profile.slot % tts.voices.length];
+  }
+
+  function ttsUpdateBar() {
+    if (!TTS_SUPPORTED) return;
+    const play = $("tts-play");
+    const stop = $("tts-stop");
+    const status = $("tts-status");
+    const auto = $("tts-auto");
+    const playing = tts.speaking;
+    if (play) {
+      play.textContent = playing ? "🔊 처음부터" : "🔊 전체 듣기";
+      play.classList.toggle("is-playing", playing);
+    }
+    if (stop) stop.disabled = !playing;
+    if (auto) auto.setAttribute("aria-pressed", tts.auto ? "true" : "false");
+    if (!status) return;
+    if (playing && tts.queue.length) {
+      const seg = tts.queue[Math.min(tts.pos, tts.queue.length - 1)];
+      const profile = TTS_SPEAKERS[seg.speaker] || TTS_SPEAKERS.pickle;
+      const at = Math.min(tts.pos + 1, tts.queue.length);
+      status.textContent = profile.label + " 읽는 중 · " + at + "/" + tts.queue.length;
+      status.hidden = false;
+    } else if (tts.auto) {
+      status.textContent = "자동 읽기 켜짐 · 새 답변이 오면 이어서 읽어요";
+      status.hidden = false;
+    } else {
+      status.textContent = "";
+      status.hidden = true;
+    }
+  }
+
+  function ttsHighlight() {
+    document.querySelectorAll(".msg.is-speaking, .desk-item.is-speaking").forEach((node) => {
+      node.classList.remove("is-speaking");
+    });
+    if (!tts.activeItemId) return;
+    document.querySelectorAll('[data-tts-item="' + tts.activeItemId + '"]').forEach((node) => {
+      if (node.classList.contains("msg") || node.classList.contains("desk-item")) {
+        node.classList.add("is-speaking");
+      }
+    });
+  }
+
+  function ttsScrollToItem(itemId) {
+    if (state.tab !== "room") return;
+    const log = $("chat-log");
+    if (!log) return;
+    const node = log.querySelector('.msg[data-tts-item="' + itemId + '"]');
+    if (!node) return;
+    const rect = node.getBoundingClientRect();
+    const box = log.getBoundingClientRect();
+    if (rect.top < box.top + 8 || rect.bottom > box.bottom - 8) {
+      jumpLog(log.scrollTop + (rect.top - box.top) - 16);
+    }
+  }
+
+  function ttsStep(session) {
+    if (!tts.speaking || session !== tts.session) return;
+    if (tts.pos >= tts.queue.length) { ttsEnd(); return; }
+    const seg = tts.queue[tts.pos];
+    const profile = TTS_SPEAKERS[seg.speaker] || TTS_SPEAKERS.pickle;
+    const spoken = (seg.first ? profile.label + ". " : "") + seg.text;
+    const utter = new window.SpeechSynthesisUtterance(spoken);
+    utter.lang = "ko-KR";
+    const voice = ttsVoiceFor(seg.speaker);
+    if (voice) utter.voice = voice;
+    utter.pitch = profile.pitch;
+    utter.rate = Math.min(3, Math.max(0.5, profile.rate * tts.rate));
+    utter.volume = 1;
+    utter.onend = () => {
+      if (session !== tts.session) return;
+      tts.pos += 1;
+      setTimeout(() => { if (session === tts.session) ttsStep(session); }, 90);
+    };
+    utter.onerror = (event) => {
+      if (session !== tts.session) return;
+      const reason = event && event.error;
+      if (reason === "interrupted" || reason === "canceled") return;
+      tts.pos += 1;
+      setTimeout(() => { if (session === tts.session) ttsStep(session); }, 90);
+    };
+    if (tts.activeItemId !== seg.itemId) {
+      tts.activeItemId = seg.itemId;
+      ttsScrollToItem(seg.itemId);
+    }
+    ttsHighlight();
+    ttsUpdateBar();
+    try {
+      if (TTS_SYNTH.paused) TTS_SYNTH.resume();
+      TTS_SYNTH.speak(utter);
+    } catch (e) {
+      ttsEnd();
+      toast("음성 재생을 시작하지 못했어요.");
+    }
+  }
+
+  function ttsStart(segments) {
+    if (!TTS_SUPPORTED) return;
+    if (!segments.length) { toast("아직 읽을 답변이 없어요."); return; }
+    tts.session += 1;
+    const session = tts.session;
+    try { TTS_SYNTH.cancel(); } catch (e) { /* noop */ }
+    tts.queue = segments;
+    tts.pos = 0;
+    tts.speaking = true;
+    tts.activeItemId = "";
+    ttsUpdateBar();
+    setTimeout(() => { if (session === tts.session) ttsStep(session); }, 160);
+  }
+
+  function ttsEnd() {
+    tts.session += 1;
+    tts.speaking = false;
+    tts.queue = [];
+    tts.pos = 0;
+    tts.activeItemId = "";
+    ttsHighlight();
+    ttsUpdateBar();
+  }
+
+  function ttsHalt(clearQueue) {
+    tts.session += 1;
+    tts.speaking = false;
+    try { TTS_SYNTH.cancel(); } catch (e) { /* noop */ }
+    if (clearQueue !== false) { tts.queue = []; tts.pos = 0; }
+    tts.activeItemId = "";
+    ttsHighlight();
+    ttsUpdateBar();
+  }
+
+  function ttsPlayAll() {
+    ttsStart(ttsExpand(ttsSegments(ttsList())));
+  }
+
+  function ttsPlayItem(itemId, mode) {
+    const list = ttsList();
+    if (mode === "only") {
+      const one = list.filter((item) => item.id === itemId);
+      ttsStart(ttsExpand(ttsSegments(one, { aiOnly: true })));
+      return;
+    }
+    const start = list.findIndex((item) => item.id === itemId);
+    const from = start > 0 ? list.slice(start) : list;
+    ttsStart(ttsExpand(ttsSegments(from)));
+  }
+
+  /* 자동 읽기: 처음 본 답변은 기억만 하고, 그 뒤에 도착한 답변만 이어 읽는다 */
+  function ttsTrackNew() {
+    const done = state.items.filter((item) => item.status === "done" && item.reply);
+    if (!tts.seen) { tts.seen = new Set(done.map((item) => item.id)); return; }
+    const fresh = done.filter((item) => !tts.seen.has(item.id));
+    done.forEach((item) => tts.seen.add(item.id));
+    if (!fresh.length || !tts.auto) return;
+    fresh.sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+    const segments = ttsExpand(ttsSegments(fresh, { aiOnly: true }));
+    if (!segments.length) return;
+    if (tts.speaking) {
+      tts.queue = tts.queue.concat(segments);
+      ttsUpdateBar();
+    } else {
+      ttsStart(segments);
+    }
+  }
+
+  function ttsAfterRender() {
+    if (!TTS_SUPPORTED) return;
+    ttsTrackNew();
+    if (tts.activeItemId) ttsHighlight();
+  }
+
+  function ttsInit() {
+    const bar = $("tts-bar");
+    const notice = $("tts-unsupported");
+    if (bar) bar.hidden = !TTS_SUPPORTED;
+    if (notice) notice.hidden = TTS_SUPPORTED;
+    if (!TTS_SUPPORTED) return;
+    const savedRate = Number(read(TTS_KEYS.rate, "1"));
+    tts.rate = TTS_RATES.indexOf(savedRate) >= 0 ? savedRate : 1;
+    tts.auto = read(TTS_KEYS.auto, "0") === "1";
+    const rateSelect = $("tts-rate");
+    if (rateSelect) rateSelect.value = String(tts.rate);
+    ttsRefreshVoices();
+    if (typeof TTS_SYNTH.addEventListener === "function") {
+      TTS_SYNTH.addEventListener("voiceschanged", ttsRefreshVoices);
+    } else {
+      TTS_SYNTH.onvoiceschanged = ttsRefreshVoices;
+    }
+    ttsUpdateBar();
+  }
+
+  function ttsBind() {
+    if (!TTS_SUPPORTED) return;
+    $("tts-play").addEventListener("click", ttsPlayAll);
+    $("tts-stop").addEventListener("click", () => ttsHalt(true));
+    $("tts-rate").addEventListener("change", (event) => {
+      tts.rate = Number(event.target.value) || 1;
+      store(TTS_KEYS.rate, tts.rate);
+    });
+    $("tts-auto").addEventListener("click", () => {
+      tts.auto = !tts.auto;
+      store(TTS_KEYS.auto, tts.auto ? "1" : "0");
+      ttsUpdateBar();
+      toast(tts.auto ? "새 답변이 오면 이어서 읽어요." : "자동 읽기를 껐어요.");
+    });
+    const onTtsClick = (event) => {
+      const button = event.target.closest ? event.target.closest("[data-tts]") : null;
+      if (!button) return;
+      ttsPlayItem(button.getAttribute("data-tts-item"), button.getAttribute("data-tts"));
+    };
+    $("chat-log").addEventListener("click", onTtsClick);
+    $("desk-list").addEventListener("click", onTtsClick);
+  }
+
+  /* 개발 확인용 훅 — ?debug=1 로 열었을 때만 마크다운 정리 함수를 내보낸다 */
+  if (typeof location !== "undefined" && /(?:^|[?&])debug=1(?:&|$)/.test(location.search)) {
+    window.__aiOfficeTts = { speakable: speakable, chunk: ttsChunk };
+  }
+
   /* ── 이벤트 연결 ─────────────────────────────────────── */
   function bind() {
+    ttsBind();
+
     document.querySelectorAll(".tab").forEach((button) => {
       button.addEventListener("click", () => setTab(button.dataset.tab));
     });
@@ -856,6 +1235,7 @@
   function boot() {
     bind();
     restorePrefs();
+    ttsInit();
 
     const params = new URLSearchParams(location.search);
     if (params.get("demo") === "1") {
