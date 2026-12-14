@@ -817,10 +817,14 @@
     text = text.replace(/^\s*\|(?:[^|\n]*\|)+\s*$/gm, " ");
     text = text.replace(/^\s*[-:|\s]{3,}\s*$/gm, " ");
     text = text.replace(/\|/g, " ");
-    text = text.replace(/…/g, ", ");
+    text = text.replace(/…/g, " ");
     text = text.replace(/[·•]/g, ", ");
     text = text.replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE00}-\u{FE0F}\u{200D}]/gu, " ");
     text = text.replace(/[<>"“”]/g, " ");
+    text = text.replace(/\s*,\s*,+/g, ",");
+    text = text.replace(/,\s*([.!?])/g, "$1");
+    text = text.replace(/^[,\s]+|[,\s]+$/g, "");
+    text = text.replace(/\s+([.!?,])/g, "$1");
     text = text.replace(/\s+/g, " ").trim();
     return text;
   }
